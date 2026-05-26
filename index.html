@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水分摂取トラッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Hiragino Sans', 'Meiryo', sans-serif; }
+  .water-fill { transition: height 0.6s ease, y 0.6s ease; }
+  .wave {
+    animation: wave 2s linear infinite;
+  }
+  @keyframes wave {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+  .bar-fill { transition: height 0.4s ease; }
+</style>
+</head>
+<body class="bg-gradient-to-b from-sky-50 to-blue-100 min-h-screen">
+
+<div class="max-w-lg mx-auto px-4 py-6">
+  <!-- ヘッダー -->
+  <div class="text-center mb-6">
+    <h1 class="text-2xl font-bold text-blue-800">💧 水分摂取トラッカー</h1>
+    <p class="text-sm text-blue-500 mt-1" id="todayDate"></p>
+    <p class="text-xs text-gray-400 mt-1">※必要な水分量は個人差があります。体調に応じて調整してください。</p>
+  </div>
+
+  <!-- SVGグラス可視化 -->
+  <div class="flex justify-center mb-6">
+    <div class="relative">
+      <svg id="glassSvg" width="120" height="220" viewBox="0 0 120 220">
+        <!-- グラス外形 -->
+        <path d="M20,10 L10,210 L110,210 L100,10 Z" fill="none" stroke="#3b82f6" stroke-width="3" stroke-linejoin="round"/>
+        <!-- クリッピングパス（台形） -->
+        <defs>
+          <clipPath id="glassClip">
+            <path d="M21,10 L11,208 L109,208 L99,10 Z"/>
+          </clipPath>
+        </defs>
+        <!-- 水の波 -->
+        <g clip-path="url(#glassClip)">
+          <rect id="waterBg" x="0" y="208" width="120" height="0" fill="#93c5fd" opacity="0.5"/>
+          <g id="waveGroup" style="overflow:hidden;">
+            <path id="wavePath" d="M0,0 Q15,-8 30,0 Q45,8 60,0 Q75,-8 90,0 Q105,8 120,0 Q135,-8 150,0 Q165,8 180,0 Q195,-8 210,0 Q225,8 240,0 L240,40 L0,40 Z"
+              fill="#60a5fa" opacity="0.8" class="wave"/>
+          </g>
+        </g>
+        <!-- パーセント表示 -->
+        <text id="percentText" x="60" y="118" text-anchor="middle" font-size="20" font-weight="bold" fill="#1d4ed8">0%</text>
+        <text id="mlText" x="60" y="138" text-anchor="middle" font-size="11" fill="#3b82f6">0 ml</text>
+      </svg>
+    </div>
+  </div>
+
+  <!-- 今日の記録サマリ -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-4 text-center">
+    <div class="flex justify-around items-center">
+      <div>
+        <div class="text-3xl font-bold text-blue-700" id="totalMl">0</div>
+        <div class="text-xs text-gray-500">摂取量 (ml)</div>
+      </div>
+      <div class="text-2xl text-gray-300">/</div>
+      <div>
+        <div class="text-3xl font-bold text-gray-600" id="goalMl">2000</div>
+        <div class="text-xs text-gray-500">目標 (ml)</div>
+      </div>
+      <div>
+        <div class="text-3xl font-bold text-green-600" id="remainMl">2000</div>
+        <div class="text-xs text-gray-500">残り (ml)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- コップサイズ選択 -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-4">
+    <div class="text-sm font-semibold text-gray-600 mb-2">コップサイズ</div>
+    <div class="flex flex-wrap gap-2 mb-2" id="presetButtons">
+      <button data-ml="150" class="preset-btn px-3 py-1 rounded-full text-sm border border-blue-300 text-blue-700 hover:bg-blue-50 transition">150ml</button>
+      <button data-ml="200" class="preset-btn px-3 py-1 rounded-full text-sm border border-blue-300 text-blue-700 hover:bg-blue-50 transition selected-preset">200ml</button>
+      <button data-ml="250" class="preset-btn px-3 py-1 rounded-full text-sm border border-blue-300 text-blue-700 hover:bg-blue-50 transition">250ml</button>
+      <button data-ml="350" class="preset-btn px-3 py-1 rounded-full text-sm border border-blue-300 text-blue-700 hover:bg-blue-50 transition">350ml</button>
+      <button data-ml="custom" class="preset-btn px-3 py-1 rounded-full text-sm border border-gray-300 text-gray-600 hover:bg-gray-50 transition">カスタム</button>
+    </div>
+    <div id="customInput" class="hidden flex items-center gap-2 mt-2">
+      <input type="number" id="customMlInput" class="border border-gray-300 rounded-lg px-3 py-1 text-sm w-24" placeholder="ml" min="1" max="2000">
+      <button onclick="applyCustom()" class="px-3 py-1 bg-blue-500 text-white rounded-lg text-sm hover:bg-blue-600">確定</button>
+    </div>
+  </div>
+
+  <!-- +1杯ボタン / undo -->
+  <div class="flex gap-3 mb-4">
+    <button onclick="addCup()" class="flex-1 bg-blue-500 hover:bg-blue-600 text-white text-lg font-bold py-4 rounded-2xl shadow-lg transition active:scale-95">
+      💧 ＋1杯 <span id="selectedMlLabel" class="text-sm font-normal">(200ml)</span>
+    </button>
+    <button onclick="undoLast()" id="undoBtn" class="px-5 py-4 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-2xl shadow transition active:scale-95 disabled:opacity-40" disabled>
+      ↩ undo
+    </button>
+  </div>
+
+  <!-- 達成メッセージ -->
+  <div id="achievedMsg" class="hidden bg-green-100 border border-green-400 text-green-800 rounded-2xl px-4 py-3 mb-4 text-center font-semibold">
+    🎉 本日の目標達成！お疲れさまです！
+  </div>
+
+  <!-- 目標設定 -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-4">
+    <div class="text-sm font-semibold text-gray-600 mb-2">目標量設定</div>
+    <div class="flex items-center gap-2">
+      <input type="number" id="goalInput" class="border border-gray-300 rounded-lg px-3 py-2 text-sm w-28" min="100" max="10000" step="100" value="2000">
+      <span class="text-sm text-gray-500">ml</span>
+      <button onclick="setGoal()" class="px-4 py-2 bg-indigo-500 text-white rounded-lg text-sm hover:bg-indigo-600 transition">更新</button>
+    </div>
+  </div>
+
+  <!-- リマインダー設定 -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-4">
+    <div class="text-sm font-semibold text-gray-600 mb-2">🔔 リマインダー設定</div>
+    <div class="text-xs text-gray-400 mb-2">ページを開いている間、指定時刻にブラウザ通知を送ります</div>
+    <div class="flex flex-wrap gap-2 mb-3" id="reminderPresets">
+      <button data-time="09:00" class="reminder-preset-btn px-3 py-1 rounded-full text-sm border border-orange-300 text-orange-700 hover:bg-orange-50 transition">9:00</button>
+      <button data-time="12:00" class="reminder-preset-btn px-3 py-1 rounded-full text-sm border border-orange-300 text-orange-700 hover:bg-orange-50 transition">12:00</button>
+      <button data-time="15:00" class="reminder-preset-btn px-3 py-1 rounded-full text-sm border border-orange-300 text-orange-700 hover:bg-orange-50 transition">15:00</button>
+      <button data-time="18:00" class="reminder-preset-btn px-3 py-1 rounded-full text-sm border border-orange-300 text-orange-700 hover:bg-orange-50 transition">18:00</button>
+    </div>
+    <div class="flex items-center gap-2 mb-2">
+      <input type="time" id="reminderTimeInput" class="border border-gray-300 rounded-lg px-3 py-1 text-sm">
+      <button onclick="addReminder()" class="px-3 py-1 bg-orange-400 text-white rounded-lg text-sm hover:bg-orange-500 transition">追加</button>
+    </div>
+    <div id="reminderList" class="flex flex-wrap gap-2"></div>
+    <div id="notifStatus" class="text-xs text-gray-400 mt-2"></div>
+  </div>
+
+  <!-- 過去30日の達成率バー -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-4">
+    <div class="text-sm font-semibold text-gray-600 mb-3">過去30日の達成率</div>
+    <div class="flex items-end gap-0.5 h-24" id="historyBars">
+      <!-- JSで生成 -->
+    </div>
+    <div class="flex justify-between text-xs text-gray-400 mt-1">
+      <span>30日前</span>
+      <span>今日</span>
+    </div>
+  </div>
+
+  <!-- 本日のログ -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-6">
+    <div class="flex justify-between items-center mb-2">
+      <div class="text-sm font-semibold text-gray-600">本日のログ</div>
+      <button onclick="clearToday()" class="text-xs text-red-400 hover:text-red-600">今日をリセット</button>
+    </div>
+    <div id="logList" class="space-y-1 max-h-40 overflow-y-auto text-sm text-gray-600">
+      <div class="text-gray-400 text-xs">まだ記録がありません</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const PREFIX = 'water-intake:';
+const KEYS = {
+  goal: PREFIX + 'goal',
+  selected: PREFIX + 'selectedMl',
+  logs: (date) => PREFIX + 'logs:' + date,
+  reminders: PREFIX + 'reminders',
+};
+
+function todayStr() {
+  return new Date().toISOString().slice(0,10);
+}
+
+function loadGoal() {
+  return parseInt(localStorage.getItem(KEYS.goal) || '2000', 10);
+}
+function saveGoal(v) { localStorage.setItem(KEYS.goal, v); }
+
+function loadSelectedMl() {
+  return parseInt(localStorage.getItem(KEYS.selected) || '200', 10);
+}
+function saveSelectedMl(v) { localStorage.setItem(KEYS.selected, v); }
+
+function loadLogs(date) {
+  try { return JSON.parse(localStorage.getItem(KEYS.logs(date)) || '[]'); }
+  catch(e) { return []; }
+}
+function saveLogs(date, logs) { localStorage.setItem(KEYS.logs(date), JSON.stringify(logs)); }
+
+function loadReminders() {
+  try { return JSON.parse(localStorage.getItem(KEYS.reminders) || '[]'); }
+  catch(e) { return []; }
+}
+function saveReminders(r) { localStorage.setItem(KEYS.reminders, JSON.stringify(r)); }
+
+// --- XSS-safe HTML escape ---
+function escHtml(s) {
+  return String(s).replace(/[&<>"'`]/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'
+  }[c]));
+}
+
+// --- State ---
+let goal = loadGoal();
+let selectedMl = loadSelectedMl();
+let todayLogs = loadLogs(todayStr());
+let reminders = loadReminders();
+let reminderTimers = [];
+
+// --- Glass SVG ---
+function updateGlass(total, goal) {
+  const pct = Math.min(total / goal, 1);
+  const glassTopY = 10;
+  const glassBottomY = 208;
+  const glassHeight = glassBottomY - glassTopY; // 198
+  const waterHeight = glassHeight * pct;
+  const waterY = glassBottomY - waterHeight;
+
+  // 水背景
+  const waterBg = document.getElementById('waterBg');
+  waterBg.setAttribute('y', waterY);
+  waterBg.setAttribute('height', waterHeight);
+
+  // 波グループ
+  const waveGroup = document.getElementById('waveGroup');
+  const wavePath = document.getElementById('wavePath');
+  // 波の位置（水面上部）
+  const waveY = waterY - 8;
+  waveGroup.setAttribute('transform', `translate(0, ${waveY})`);
+
+  // テキスト
+  const midY = (waterY + glassBottomY) / 2;
+  const pctInt = Math.round(pct * 100);
+  document.getElementById('percentText').textContent = pctInt + '%';
+  document.getElementById('mlText').textContent = total + ' ml';
+
+  // 色
+  let color = '#60a5fa';
+  if (pct >= 1) color = '#22c55e';
+  else if (pct >= 0.75) color = '#34d399';
+  else if (pct >= 0.5) color = '#60a5fa';
+  wavePath.setAttribute('fill', color);
+  waterBg.setAttribute('fill', color);
+  waterBg.setAttribute('opacity', '0.35');
+}
+
+// --- UI Update ---
+function updateUI() {
+  const total = todayLogs.reduce((s, l) => s + l.ml, 0);
+  const remain = Math.max(goal - total, 0);
+
+  document.getElementById('totalMl').textContent = total;
+  document.getElementById('goalMl').textContent = goal;
+  document.getElementById('remainMl').textContent = remain;
+  document.getElementById('goalInput').value = goal;
+  document.getElementById('selectedMlLabel').textContent = '(' + selectedMl + 'ml)';
+
+  // グラス
+  updateGlass(total, goal);
+
+  // 達成メッセージ
+  document.getElementById('achievedMsg').classList.toggle('hidden', total < goal);
+
+  // undoボタン
+  document.getElementById('undoBtn').disabled = (todayLogs.length === 0);
+
+  // ログリスト
+  const logList = document.getElementById('logList');
+  if (todayLogs.length === 0) {
+    logList.innerHTML = '<div class="text-gray-400 text-xs">まだ記録がありません</div>';
+  } else {
+    logList.innerHTML = [...todayLogs].reverse().map((l, i) =>
+      `<div class="flex justify-between items-center px-2 py-1 rounded ${i===0?'bg-blue-50':''}">
+        <span>${escHtml(l.time)} <span class="font-semibold text-blue-700">+${Number(l.ml)|0}ml</span></span>
+        <span class="text-gray-400 text-xs">累計 ${Number(l.cumulative)|0}ml</span>
+      </div>`
+    ).join('');
+  }
+
+  // 過去30日バー
+  renderHistoryBars();
+
+  // プリセットボタン選択状態
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    const ml = btn.dataset.ml;
+    const isSelected = ml !== 'custom' && parseInt(ml) === selectedMl;
+    btn.classList.toggle('bg-blue-500', isSelected);
+    btn.classList.toggle('text-white', isSelected);
+    btn.classList.toggle('selected-preset', isSelected);
+    if (!isSelected) {
+      btn.classList.remove('bg-blue-500', 'text-white');
+    }
+  });
+}
+
+// --- History Bars ---
+function renderHistoryBars() {
+  const container = document.getElementById('historyBars');
+  const today = new Date();
+  const bars = [];
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const dStr = d.toISOString().slice(0,10);
+    const logs = loadLogs(dStr);
+    const total = logs.reduce((s, l) => s + l.ml, 0);
+    const pct = Math.min(total / goal, 1);
+    bars.push({ dStr, pct, isToday: i === 0 });
+  }
+  container.innerHTML = bars.map(b => {
+    const h = Math.max(b.pct * 80, b.pct > 0 ? 4 : 2);
+    const color = b.isToday ? 'bg-blue-500' :
+      b.pct >= 1 ? 'bg-green-400' :
+      b.pct >= 0.5 ? 'bg-blue-300' :
+      b.pct > 0 ? 'bg-blue-200' : 'bg-gray-100';
+    return `<div class="flex-1 flex flex-col justify-end" title="${escHtml(b.dStr)}: ${Math.round(b.pct*100)}%">
+      <div class="w-full ${color} rounded-t bar-fill" style="height:${h}px"></div>
+    </div>`;
+  }).join('');
+}
+
+// --- Actions ---
+function addCup() {
+  const now = new Date();
+  const time = now.toTimeString().slice(0,5);
+  const total = todayLogs.reduce((s, l) => s + l.ml, 0) + selectedMl;
+  todayLogs.push({ ml: selectedMl, time, cumulative: total });
+  saveLogs(todayStr(), todayLogs);
+  updateUI();
+}
+
+function undoLast() {
+  if (todayLogs.length === 0) return;
+  todayLogs.pop();
+  saveLogs(todayStr(), todayLogs);
+  updateUI();
+}
+
+function setGoal() {
+  const v = parseInt(document.getElementById('goalInput').value, 10);
+  if (!v || v < 100 || v > 10000) { alert('100〜10000mlの範囲で入力してください'); return; }
+  goal = v;
+  saveGoal(goal);
+  updateUI();
+}
+
+function clearToday() {
+  if (!confirm('今日の記録をリセットしますか？')) return;
+  todayLogs = [];
+  saveLogs(todayStr(), todayLogs);
+  updateUI();
+}
+
+// --- Preset buttons ---
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const ml = btn.dataset.ml;
+    if (ml === 'custom') {
+      document.getElementById('customInput').classList.toggle('hidden');
+    } else {
+      selectedMl = parseInt(ml, 10);
+      saveSelectedMl(selectedMl);
+      document.getElementById('customInput').classList.add('hidden');
+      updateUI();
+    }
+  });
+});
+
+function applyCustom() {
+  const v = parseInt(document.getElementById('customMlInput').value, 10);
+  if (!v || v < 1 || v > 2000) { alert('1〜2000mlで入力してください'); return; }
+  selectedMl = v;
+  saveSelectedMl(selectedMl);
+  document.getElementById('customInput').classList.add('hidden');
+  updateUI();
+}
+
+// --- Reminder ---
+async function addReminder() {
+  const timeVal = document.getElementById('reminderTimeInput').value;
+  if (!timeVal) { alert('時刻を入力してください'); return; }
+  if (reminders.includes(timeVal)) { alert('すでに追加済みです'); return; }
+
+  // 初回=権限リクエスト
+  const perm = await requestNotifPermission();
+  if (!perm) return;
+
+  reminders.push(timeVal);
+  reminders.sort();
+  saveReminders(reminders);
+  renderReminderList();
+  scheduleReminders();
+}
+
+function removeReminder(encoded) {
+  const time = decodeURIComponent(encoded);
+  reminders = reminders.filter(r => r !== time);
+  saveReminders(reminders);
+  renderReminderList();
+  scheduleReminders();
+}
+
+async function requestNotifPermission() {
+  if (!('Notification' in window)) {
+    document.getElementById('notifStatus').textContent = 'このブラウザはNotificationに対応していません';
+    return false;
+  }
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') {
+    document.getElementById('notifStatus').textContent = '通知がブロックされています。ブラウザ設定から許可してください。';
+    return false;
+  }
+  const result = await Notification.requestPermission();
+  if (result === 'granted') {
+    document.getElementById('notifStatus').textContent = '通知を許可しました';
+    return true;
+  }
+  document.getElementById('notifStatus').textContent = '通知が許可されませんでした';
+  return false;
+}
+
+function renderReminderList() {
+  const list = document.getElementById('reminderList');
+  if (reminders.length === 0) {
+    list.innerHTML = '<span class="text-xs text-gray-400">リマインダーなし</span>';
+    return;
+  }
+  list.innerHTML = reminders.map(t =>
+    `<span class="flex items-center gap-1 px-2 py-1 bg-orange-100 rounded-full text-sm text-orange-700">
+      🔔 ${escHtml(t)}
+      <button onclick="removeReminder('${encodeURIComponent(t)}')" class="ml-1 text-orange-400 hover:text-orange-600 font-bold">×</button>
+    </span>`
+  ).join('');
+}
+
+// プリセットボタン
+document.querySelectorAll('.reminder-preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.getElementById('reminderTimeInput').value = btn.dataset.time;
+  });
+});
+
+function scheduleReminders() {
+  reminderTimers.forEach(clearTimeout);
+  reminderTimers = [];
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+  const now = new Date();
+  reminders.forEach(time => {
+    const [h, m] = time.split(':').map(Number);
+    const target = new Date();
+    target.setHours(h, m, 0, 0);
+    let diff = target - now;
+    if (diff < 0) diff += 24 * 60 * 60 * 1000; // 翌日
+    const tid = setTimeout(() => {
+      const total = todayLogs.reduce((s, l) => s + l.ml, 0);
+      new Notification('💧 水分補給の時間です！', {
+        body: `今日の摂取量: ${total}ml / 目標: ${goal}ml`,
+        icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">💧</text></svg>'
+      });
+      scheduleReminders(); // 翌日のために再スケジュール
+    }, diff);
+    reminderTimers.push(tid);
+  });
+}
+
+// --- Init ---
+function init() {
+  const today = new Date();
+  document.getElementById('todayDate').textContent =
+    today.toLocaleDateString('ja-JP', { year:'numeric', month:'long', day:'numeric', weekday:'short' });
+
+  goal = loadGoal();
+  selectedMl = loadSelectedMl();
+  todayLogs = loadLogs(todayStr());
+  reminders = loadReminders();
+
+  updateUI();
+  renderReminderList();
+
+  if ('Notification' in window && Notification.permission === 'granted') {
+    scheduleReminders();
+    document.getElementById('notifStatus').textContent = '通知: 許可済み';
+  }
+}
+
+init();
+</script>
+</body>
+</html>
